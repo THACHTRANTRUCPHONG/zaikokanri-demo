@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>body{margin:0}img{max-width:100%}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}</style>
+<title>あがつま在庫管理</title>
+<meta name="claude:search" content="道の駅の店舗向け在庫管理デモ。商品ごとの在庫数、発注点、賞味期限を確認し、入庫・出庫・廃棄・棚卸を記録して、欠品や期限切れの警告と発注提案を出す業務アプリ。日本語UI、スマホ対応。zaiko kanri, inventory management, roadside station.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<style>
+/* Layout: one column of simple lists. Phone: bottom tab bar. Desktop: left menu + 760px column. One accent (green); red/amber only for things that need action. */
+:root{
+  --bg:#f6f7f4; --surface:#ffffff; --surface-2:#eef1ec; --fg:#17231b; --muted:#5d6f63; --line:#e1e6de;
+  --accent:#1d7a43; --accent-fg:#ffffff; --accent-soft:#e3f2e7;
+  --ok:#1d7a43; --warn:#8a4b00; --bad:#b3261e; --bad-bg:#fde2de; --warn-bg:#fdecc8; --ok-bg:#e3f2e7;
+  --font-d:'Zen Kaku Gothic New','Noto Sans JP','Hiragino Kaku Gothic ProN',Meiryo,sans-serif;
+  --font-b:'Noto Sans JP','Hiragino Kaku Gothic ProN',Meiryo,system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#101612; --surface:#19221c; --surface-2:#222d25; --fg:#eaf1eb; --muted:#9fb0a4; --line:#2a362d;
+    --accent:#6cc283; --accent-fg:#0d1a11; --accent-soft:#1f3326;
+    --ok:#7fd093; --warn:#f3bf5c; --bad:#ff9288; --bad-bg:#40201d; --warn-bg:#3a2d12; --ok-bg:#1e3524;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-b);font-size:16px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px 110px}
+h1,h2,h3{font-family:var(--font-d);margin:0;line-height:1.35;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+.muted{color:var(--muted)}
+.num{font-variant-numeric:tabular-nums}
+.bad{color:var(--bad)} .warn{color:var(--warn)} .ok{color:var(--ok)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.app{max-width:1100px;margin:0 auto}
+.side{min-width:0}
+.brand{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0 14px;font-size:14px;color:var(--muted);font-weight:500}
+.brand b{color:var(--fg);font-family:var(--font-d);font-size:16px}
+.tag{font-size:11px;font-weight:700;letter-spacing:.08em;padding:1px 8px;border-radius:4px;background:var(--accent-soft);color:var(--accent)}
+.content{min-width:0;max-width:760px}
+.sidefoot{display:none}
+
+/* nav: bottom bar on phone */
+#tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;background:var(--surface);border-top:1px solid var(--line);
+  padding:4px max(8px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
+#tabs button{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:58px;border:0;background:none;color:var(--muted);font-size:12px;cursor:pointer}
+#tabs button svg{width:25px;height:25px}
+#tabs button[aria-current="page"]{color:var(--accent);font-weight:700}
+#tabs .badge{position:absolute;top:3px;left:calc(50% + 8px)}
+#tabs .desk-only{display:none}
+.badge{background:var(--bad);color:#fff;font-size:12px;font-weight:700;border-radius:10px;padding:0 7px;line-height:19px;font-variant-numeric:tabular-nums}
+@media (max-width:899px){body.kb #tabs{display:none}}
+.foot{margin-top:36px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;font-size:13.5px;color:var(--muted)}
+.link{background:none;border:0;padding:6px 0;color:var(--accent);cursor:pointer;font-size:13.5px;text-decoration:underline}
+
+@media (min-width:900px){
+  body{padding-block:28px 48px}
+  .app{display:grid;grid-template-columns:230px minmax(0,1fr);gap:48px;align-items:start}
+  .side{position:sticky;top:24px}
+  .brand{flex-direction:column;align-items:flex-start;gap:2px;padding:4px 10px 22px}
+  .brand b{font-size:22px}
+  #tabs{position:static;display:flex;flex-direction:column;gap:4px;padding:0;border:0;background:none}
+  #tabs button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:48px;padding:8px 12px;border-radius:10px;font-size:16px}
+  #tabs button:hover{background:var(--surface-2)}
+  #tabs button[aria-current="page"]{background:var(--accent-soft)}
+  #tabs button svg{width:22px;height:22px}
+  #tabs .badge{position:static;margin-left:auto}
+  #tabs .desk-only{display:flex}
+  .sidefoot{display:flex;flex-direction:column;gap:10px;align-items:flex-start;margin-top:22px;padding:16px 10px 0;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+  .foot .mob{display:none}
+}
+
+.pagehead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:4px 0 20px}
+.pagehead h1{font-size:27px}
+.pagehead p{margin:2px 0 0;color:var(--muted);font-size:15px}
+
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 16px;min-height:44px;cursor:pointer;font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:700}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.sm{padding:4px 14px;min-height:38px;font-size:14.5px}
+.btn.soft{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:700}
+.btn.danger{color:var(--bad);border-color:var(--bad)}
+.btn.wide{width:100%}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.row.between{justify-content:space-between}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.pad{padding:20px}
+.sec{font-size:17px;margin:30px 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.sec small{font-family:var(--font-b);font-size:13.5px;font-weight:400;color:var(--muted)}
+
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stat{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;min-width:0}
+button.stat{cursor:pointer}
+button.stat:hover{border-color:var(--accent)}
+.stat.wide{grid-column:1/-1}
+.stat .l{font-size:14px;color:var(--muted)}
+.stat .v{font-family:var(--font-d);font-size:34px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums}
+.stat .v small{font-family:var(--font-b);font-size:15px;font-weight:400;color:var(--muted);margin-left:4px}
+@media (min-width:560px){.stats{grid-template-columns:repeat(3,1fr)}.stat.wide{grid-column:auto}}
+
+.pic{flex:none;display:grid;place-items:center;border-radius:14px;background:var(--surface-2);background:color-mix(in srgb,var(--c) 22%,var(--surface))}
+.pic svg{width:80%;height:80%}
+.lead{display:flex;align-items:center;gap:14px;min-width:0}
+.grp{padding:8px 18px;background:var(--surface-2);font-size:13px;font-weight:700;color:var(--muted)}
+.chev{font-size:26px;color:var(--muted);line-height:1}
+input.stkin[type=number]{width:92px;min-height:46px;text-align:center;font-size:18px;font-weight:700;padding:6px}
+.back{display:inline-flex;align-items:center;min-height:40px;padding:0;background:none;border:0;color:var(--accent);font-weight:700;font-size:15px;cursor:pointer;margin:-2px 0 2px}
+/* reminders */
+.banner{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--warn-bg);border:1px solid transparent;border-radius:14px;padding:14px 16px;margin-bottom:12px;cursor:pointer;color:var(--fg);font-size:15px;line-height:1.55}
+.banner:hover{border-color:var(--warn)}
+.banner svg{width:26px;height:26px;flex:none;color:var(--warn)}
+.banner .btxt{flex:1;min-width:0}
+.item.wrapx{flex-wrap:wrap}
+.item.wrapx .lead{flex:1}
+.acts{width:100%;display:flex;gap:8px}
+.acts .btn{flex:1}
+.sug .head{flex-wrap:wrap}
+.tag-soon{font-size:12px;font-weight:700;padding:0 8px;border-radius:999px;background:var(--warn-bg);color:var(--warn);align-self:flex-start;margin-bottom:2px}
+body.modal-open{overflow:hidden}
+.box:focus{outline:none}
+@media (min-width:900px){#tabs .mob-only{display:none}.back{display:none}}
+.toast{display:flex;align-items:center;gap:6px}
+.toast .tbtn{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:6px 4px;margin-left:10px;white-space:nowrap}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 14px}
+.qa{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:84px;padding:10px 4px;background:var(--surface);border:1px solid var(--line);border-radius:14px;cursor:pointer;font-weight:700;font-size:14.5px}
+.qa svg{width:26px;height:26px;color:var(--accent)}
+.qa:hover{border-color:var(--accent)}
+.welcome{background:var(--accent-soft);border-radius:14px;padding:16px 18px;margin-bottom:14px}
+.welcome h2{font-size:16px;margin:0}
+.welcome p{margin:4px 0 0;font-size:14.5px}
+.tour{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.tour .btn{background:var(--surface)}
+.sub-note{font-size:14px;color:var(--muted)}
+/* list rows */
+.rows>*{border-top:1px solid var(--line)}
+.rows>*:first-child{border-top:0}
+.item{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;padding:15px 18px;background:none;border:0;text-align:left;min-width:0}
+button.item{cursor:pointer}
+button.item:hover{background:var(--surface-2)}
+.rows>button.item:first-child{border-radius:14px 14px 0 0}
+.rows>button.item:last-child{border-radius:0 0 14px 14px}
+.i-main{display:flex;flex-direction:column;min-width:0}
+.i-name{font-weight:700;font-size:17px;overflow-wrap:anywhere}
+.i-sub{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.i-sub.bad,.i-sub.warn{font-weight:700}
+.i-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.qty{font-family:var(--font-d);font-size:26px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
+.qty small{font-family:var(--font-b);font-size:13px;font-weight:400;color:var(--muted);margin-left:3px}
+.qty.bad{color:var(--bad)} .qty.warn{color:var(--warn)}
+.empty{color:var(--muted);padding:32px 18px;text-align:center}
+
+/* tools */
+.search{position:relative}
+.search input{padding-right:62px}
+.sbtn{position:absolute;right:4px;top:4px;bottom:4px;width:48px;border:0;border-radius:8px;background:var(--accent);color:var(--accent-fg);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.sbtn:hover{filter:brightness(1.1)}
+.sbtn svg{width:22px;height:22px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 14px;scrollbar-width:none}
+.chip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 16px;min-height:40px;cursor:pointer;font-weight:500;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--fg);border-color:var(--fg);color:var(--bg);font-weight:700}
+.chip small{opacity:.7;margin-left:4px}
+
+input[type=text],input[type=number],input[type=date],select,textarea{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 14px;min-height:48px;font-size:16px}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+label.f{display:block;font-size:14px;font-weight:700;margin-bottom:6px}
+.field{margin-bottom:20px;min-width:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:0 16px}
+
+/* move form */
+.form{max-width:560px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg button{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 6px;min-height:50px;cursor:pointer;font-weight:500}
+.seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:700}
+@media (min-width:560px){.seg{grid-template-columns:repeat(4,1fr)}}
+.stepper{display:grid;grid-template-columns:56px 1fr 56px;gap:8px}
+.stepper button{border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:26px;cursor:pointer;min-height:56px;line-height:1}
+.stepper button:hover{border-color:var(--accent)}
+.stepper input{text-align:center;font-size:26px;font-weight:700;min-height:56px;font-family:var(--font-d)}
+.result{margin:4px 0 20px;padding:16px;border-radius:12px;background:var(--surface-2);text-align:center;min-height:84px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.result .big{font-family:var(--font-d);font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.result .hint{font-size:14px}
+
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:15px;margin:0}
+.kv dt{color:var(--muted)} .kv dd{margin:0;text-align:right}
+.dbig{font-family:var(--font-d);font-size:44px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
+
+.sug .head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:26px 0 10px}
+.sug h2{font-size:17px}
+.sum{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px}
+.sum b{font-family:var(--font-d);font-size:20px}
+
+.notes h2{font-size:18px;margin:26px 0 8px}
+.notes h2:first-child{margin-top:0}
+.notes ul{margin:6px 0;padding-left:1.4em}
+.notes li{margin:5px 0}
+.notes code{background:var(--surface-2);padding:1px 7px;border-radius:4px;font-size:.92em}
+.notes table{border-collapse:collapse;width:100%;font-size:15px}
+.notes th{font-size:13px;text-align:left;color:var(--muted);padding:8px 10px;background:var(--surface-2)}
+.notes td{padding:10px;border-top:1px solid var(--line);vertical-align:top}
+.tscroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+.say{border-left:3px solid var(--accent);padding:8px 16px;margin:10px 0;background:var(--accent-soft)}
+
+#modal{position:fixed;inset:0;z-index:50;background:rgba(10,16,12,.55);display:flex;align-items:flex-start;justify-content:center;
+  padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));overflow-y:auto}
+#modal .box{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;width:100%;max-width:560px;margin:auto}
+#modal h2{font-size:21px;margin:0 36px 16px 0}
+#modal .x{position:absolute;top:10px;right:10px;width:44px;height:44px;border:0;background:none;font-size:28px;line-height:1;color:var(--muted);cursor:pointer;border-radius:10px}
+#modal .x:hover{background:var(--surface-2)}
+.err{color:var(--bad);font-size:14px;min-height:22px;margin:4px 0;font-weight:500}
+.cbox{min-height:180px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:60;background:var(--fg);color:var(--bg);
+  padding:12px 20px;border-radius:10px;font-weight:500;max-width:calc(100% - 32px);box-shadow:0 4px 16px rgba(0,0,0,.25)}
+@media (min-width:900px){.toast{bottom:28px}}
+@media (prefers-reduced-motion:no-preference){.toast{animation:up .18s ease-out}@keyframes up{from{opacity:0;transform:translate(-50%,8px)}}}
+</style>
+
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span>道の駅あがつま</span><b>在庫管理 <span class="tag">DEMO</span></b></div>
+    <nav id="tabs" aria-label="メニュー"></nav>
+    <div class="sidefoot">
+      <span id="today"></span>
+      <button class="btn sm" data-act="reset">デモデータを初期化</button>
+    </div>
+  </aside>
+  <div class="content">
+    <main id="view"></main>
+  </div>
+</div>
+<div id="modal" hidden></div>
+<div id="toast" class="toast" hidden role="status" aria-live="polite" aria-atomic="true"></div>
+
+<script>
+(function(){
+'use strict';
+var KEY='agatsuma-zaiko-demo-v2';
+var CATS=['野菜','果物','加工品','乳製品・卵','米・麺','土産・雑貨'];
+var TYPE={in:{label:'入庫',cls:'ok'},out:{label:'出庫（販売）',cls:'muted'},waste:{label:'廃棄',cls:'bad'},adjust:{label:'棚卸調整',cls:'warn'}};
+var ICON={
+  dashboard:'<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+  products:'<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  move:'<path d="M7 4v16M7 4L3 8M7 4l4 4M17 20V4M17 20l-4-4M17 20l4-4"/>',
+  history:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  order:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  notes:'<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',
+  more:'<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  qout:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  qin:'<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  qwaste:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  stocktake:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9zM9 14l2 2 4-4"/>',
+  settle:'<circle cx="12" cy="12" r="9"/><path d="M8.5 7.5L12 12l3.5-4.5M12 12v6M9 13.5h6M9 16h6"/>'
+};
+var TABS=[['dashboard','ホーム'],['products','商品'],['move','入出庫'],['order','発注'],['more','その他','mob'],['history','履歴','desk'],['stocktake','棚卸','desk'],['settle','精算','desk'],['notes','設計メモ','desk']];
+var MORE={more:1,history:1,stocktake:1,settle:1,notes:1};
+var DAY=86400000;
+var $=function(s,r){return (r||document).querySelector(s);};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
+var yen=function(n){return '¥'+Math.round(n).toLocaleString('ja-JP');};
+var pad=function(n){return String(n).padStart(2,'0');};
+function startOfToday(){var d=new Date();d.setHours(0,0,0,0);return d;}
+function ymd(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
+function addDays(n){var d=startOfToday();d.setDate(d.getDate()+n);return ymd(d);}
+function daysUntil(s){if(!s)return null;var a=s.split('-').map(Number);return Math.round((new Date(a[0],a[1]-1,a[2])-startOfToday())/DAY);}
+function fmtDate(s){if(!s)return '—';var a=s.split('-').map(Number);return new Date(a[0],a[1]-1,a[2]).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric',weekday:'short'});}
+function fmtTs(ts){var d=new Date(ts);return (d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes());}
+function dayLabel(d){return d<0?'期限切れ':(d===0?'本日まで':'あと'+d+'日');}
+
+/* ---------- data ---------- */
+function seed(){
+  var P=[
+    ['VEG-001','高原キャベツ','野菜','田中農園','玉',120,198,8,10,40,3,'野菜棚A'],
+    ['VEG-002','ほうれん草','野菜','田中農園','袋',90,158,24,12,36,2,'野菜棚A'],
+    ['VEG-003','舞茸','野菜','山本ファーム','パック',150,248,18,8,30,5,'野菜棚B'],
+    ['VEG-004','長ねぎ','野菜','山本ファーム','束',100,178,30,10,40,9,'野菜棚B'],
+    ['FRU-001','りんご（ふじ）','果物','佐藤果樹園','袋',260,398,14,10,30,14,'果物棚'],
+    ['FRU-002','ゆず','果物','佐藤果樹園','袋',180,298,0,6,20,null,'果物棚'],
+    ['PRO-001','手作りこんにゃく','加工品','あがつま加工組合','個',110,180,42,15,60,21,'加工品棚'],
+    ['PRO-002','手作り味噌 500g','加工品','あがつま加工組合','個',480,780,9,6,20,120,'加工品棚'],
+    ['PRO-003','干し芋','加工品','山本ファーム','袋',320,540,6,8,25,60,'加工品棚'],
+    ['PRO-004','りんごジャム','加工品','佐藤果樹園','瓶',350,580,16,6,24,180,'加工品棚'],
+    ['DAI-001','地元牛乳 1L','乳製品・卵','高原牧場','本',150,248,20,12,36,4,'冷蔵ケース'],
+    ['DAI-002','平飼い卵 10個','乳製品・卵','高原牧場','パック',280,450,11,10,30,6,'冷蔵ケース'],
+    ['DAI-003','ヨーグルト','乳製品・卵','高原牧場','個',110,190,5,8,24,-1,'冷蔵ケース'],
+    ['RIC-001','コシヒカリ 5kg','米・麺','田中農園','袋',2100,3180,12,5,15,300,'米コーナー'],
+    ['RIC-002','生そば 2食','米・麺','竹内製麺所','袋',260,430,15,8,30,10,'麺コーナー'],
+    ['SOU-001','手ぬぐい','土産・雑貨','地元工房','枚',700,1200,22,5,20,null,'土産コーナー']
+  ];
+  var products=P.map(function(r,i){return {id:'p'+(i+1),code:r[0],name:r[1],category:r[2],producer:r[3],unit:r[4],cost:r[5],price:r[6],stock:r[7],reorder:r[8],target:r[9],expiry:r[10]==null?'':addDays(r[10]),location:r[11]};});
+  var M=[
+    [5,'VEG-001','in',40,'田中農園 朝納品'],[4,'VEG-001','out',18,'店頭販売'],[2,'VEG-001','out',14,'店頭販売（週末）'],
+    [3,'VEG-002','in',30,'田中農園 朝納品'],[2,'VEG-002','out',9,'店頭販売'],
+    [4,'DAI-003','in',12,'高原牧場 納品'],[3,'DAI-003','out',7,'店頭販売'],
+    [3,'DAI-001','in',24,'高原牧場 納品'],[2,'DAI-001','out',10,'店頭販売'],
+    [2,'PRO-003','out',6,'店頭販売'],
+    [3,'FRU-002','out',12,'店頭販売'],[1,'FRU-002','waste',3,'傷みあり廃棄'],
+    [1,'VEG-003','adjust',-2,'棚卸差異'],
+    [0,'RIC-002','in',10,'竹内製麺所 納品'],[0,'FRU-001','out',6,'店頭販売'],
+    [4,'VEG-004','in',60,'山本ファーム 納品'],[3,'VEG-004','out',22,'店頭販売'],[2,'VEG-004','out',16,'店頭販売'],[1,'VEG-004','out',18,'店頭販売']
+  ];
+  var byCode={};products.forEach(function(p){byCode[p.code]=p;});
+  var moves=M.map(function(m,k){
+    var p=byCode[m[1]];var d=new Date();d.setDate(d.getDate()-m[0]);d.setHours(8+(k%4),(k*11)%60,0,0);if(d.getTime()>Date.now())d.setTime(Date.now()-(k+1)*60000);
+    var delta=m[2]==='in'?m[3]:(m[2]==='adjust'?m[3]:-m[3]);
+    return {id:'m'+(k+1),ts:d.getTime(),pid:p.id,type:m[2],delta:delta,after:0,note:m[4],price:m[2]==='out'?p.price:undefined};
+  });
+  var PM=[[6,'VEG-001',22],[9,'PRO-003',8],[10,'VEG-002',15],[14,'DAI-001',18],[16,'DAI-002',10],[18,'FRU-001',12],[22,'PRO-001',20],[25,'RIC-001',4]];
+  PM.forEach(function(r,k){
+    var pp=byCode[r[1]],dt=new Date();dt=new Date(dt.getFullYear(),dt.getMonth()-1,r[0],9+(k%5),(k*7)%60);
+    moves.push({id:'m'+(M.length+k+1),ts:dt.getTime(),pid:pp.id,type:'out',delta:-r[2],after:0,note:'店頭販売',price:pp.price});
+  });
+  moves.sort(function(a,b){return a.ts-b.ts;});
+  products.forEach(function(p){
+    var run=p.stock;
+    moves.filter(function(m){return m.pid===p.id;}).reverse().forEach(function(m){m.after=run;run-=m.delta;});
+  });
+  var od={};
+  od[byCode['PRO-003'].id]={ts:Date.now()-DAY,qty:19,eta:addDays(1)};
+  od[byCode['FRU-002'].id]={ts:Date.now()-3*DAY,qty:20,eta:addDays(-1)};
+  return {products:products,moves:moves,np:products.length+1,nm:moves.length+1,orders:od,snooze:{},lead:5};
+}
+function load(){try{var r=localStorage.getItem(KEY);if(r){var s=JSON.parse(r);if(s&&s.products&&s.moves)return s;}}catch(e){}return seed();}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
+var state=load();
+state.orders=state.orders||{};state.snooze=state.snooze||{};
+var getP=function(id){return state.products.filter(function(p){return p.id===id;})[0];};
+
+/* ---------- product illustrations (inline SVG, 64x64) ---------- */
+var PIC={
+'VEG-001':['#6fbf4f','<circle cx="32" cy="35" r="22" fill="#7cc35a"/><path d="M32 13c-9 7-11 18-8 30M32 13c9 7 11 18 8 30M32 13v44M20 22c6 4 8 10 8 18M44 22c-6 4-8 10-8 18" stroke="#4c9a3a" stroke-width="2.5" fill="none" stroke-linecap="round"/>'],
+'VEG-002':['#3f9a45','<path d="M32 58V36" stroke="#3b8a3a" stroke-width="3.5" stroke-linecap="round"/><path d="M32 40C15 38 10 21 19 9c15 3 19 16 13 31z" fill="#3f9a45"/><path d="M32 44c15-2 22-15 15-27-13 1-19 13-15 27z" fill="#5db35e"/><path d="M32 40C26 30 22 22 19 9M32 44c0-9 6-18 15-27" stroke="#2f7a32" stroke-width="1.8" fill="none"/><path d="M29 56l3 5 3-5z" fill="#d9534f"/>'],
+'VEG-003':['#9a8a76','<path d="M27 44h10l-2 14h-6z" fill="#efe6d3"/><path d="M8 34c0-9 8-12 14-10 3-6 14-8 19-2 7-2 15 3 15 12 0 5-6 8-12 7-4 4-12 5-16 1-8 3-20 0-20-8z" fill="#a8977f"/><path d="M16 34c4-2 8-1 10 2M30 30c4-1 8 1 9 4M42 32c4-1 7 1 8 4" stroke="#7d6d58" stroke-width="2" fill="none" stroke-linecap="round"/>'],
+'VEG-004':['#4fa04a','<g transform="rotate(-25 32 32)"><rect x="22" y="6" width="9" height="26" rx="4.5" fill="#4fa04a"/><rect x="22" y="28" width="9" height="28" rx="4.5" fill="#f4f2e8" stroke="#d3cdb8" stroke-width="1.5"/><rect x="34" y="8" width="9" height="24" rx="4.5" fill="#5cb257"/><rect x="34" y="28" width="9" height="28" rx="4.5" fill="#f4f2e8" stroke="#d3cdb8" stroke-width="1.5"/></g>'],
+'FRU-001':['#d8453b','<path d="M32 22c-5-4-18-3-18 13 0 11 8 21 14 21 2 0 3-1 4-1s2 1 4 1c6 0 14-10 14-21 0-16-13-17-18-13z" fill="#d8453b"/><path d="M32 22c0-6 2-10 6-12" stroke="#6b4a2b" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M36 14c4-4 10-3 12 0-4 3-9 3-12 0z" fill="#5aa845"/><ellipse cx="22" cy="32" rx="3.5" ry="7" fill="#fff" opacity=".3" transform="rotate(15 22 32)"/>'],
+'FRU-002':['#f0bf2a','<circle cx="32" cy="36" r="21" fill="#f2c230"/><circle cx="22" cy="30" r="1.4" fill="#d9a21b"/><circle cx="35" cy="27" r="1.4" fill="#d9a21b"/><circle cx="43" cy="38" r="1.4" fill="#d9a21b"/><circle cx="29" cy="45" r="1.4" fill="#d9a21b"/><circle cx="19" cy="42" r="1.4" fill="#d9a21b"/><path d="M32 15c0-4 2-7 6-8" stroke="#6b4a2b" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M36 11c4-4 10-3 12 0-4 3-9 3-12 0z" fill="#5aa845"/><ellipse cx="24" cy="27" rx="6" ry="3.5" fill="#fff" opacity=".35" transform="rotate(-35 24 27)"/>'],
+'PRO-001':['#8b8f98','<path d="M8 30c0-10 8-14 24-14s24 4 24 14v8c0 8-8 12-24 12S8 46 8 38z" fill="#8a8f99"/><ellipse cx="32" cy="28" rx="24" ry="10" fill="#a2a7b0"/><path d="M18 30l4 6M30 32l4 6M42 30l4 6" stroke="#767b85" stroke-width="2.5" stroke-linecap="round"/>'],
+'PRO-002':['#b9772f','<rect x="12" y="26" width="40" height="28" rx="7" fill="#b9772f"/><rect x="10" y="18" width="44" height="12" rx="5" fill="#ecdcb8"/><rect x="20" y="35" width="24" height="12" rx="3" fill="#f7efd8"/><path d="M25 41h14" stroke="#b9772f" stroke-width="2.5" stroke-linecap="round"/>'],
+'PRO-003':['#d98a3a','<rect x="8" y="14" width="40" height="13" rx="6.5" fill="#d98a3a" transform="rotate(-12 28 20)"/><rect x="14" y="28" width="42" height="13" rx="6.5" fill="#e6a04f" transform="rotate(6 35 34)"/><rect x="10" y="42" width="40" height="12" rx="6" fill="#c97a2e" transform="rotate(-6 30 48)"/>'],
+'PRO-004':['#c93a4a','<rect x="16" y="26" width="32" height="30" rx="8" fill="#c93a4a"/><rect x="14" y="17" width="36" height="11" rx="3" fill="#e6d3a4"/><rect x="22" y="34" width="20" height="14" rx="3" fill="#fbf4e4"/><circle cx="32" cy="41" r="4" fill="#c93a4a"/>'],
+'DAI-001':['#4a90d9','<path d="M20 24l12-10 12 10v34H20z" fill="#ffffff" stroke="#9db6cf" stroke-width="2" stroke-linejoin="round"/><path d="M20 24h24" stroke="#9db6cf" stroke-width="2"/><rect x="20" y="34" width="24" height="14" fill="#4a90d9"/><circle cx="32" cy="41" r="4" fill="#fff"/>'],
+'DAI-002':['#d8bf8a','<path d="M6 38h52l-4 16H10z" fill="#d6c4a2"/><ellipse cx="18" cy="32" rx="8" ry="10" fill="#fbf3e3" stroke="#d9cbaa" stroke-width="1.5"/><ellipse cx="32" cy="30" rx="8" ry="10" fill="#f7ead2" stroke="#d9cbaa" stroke-width="1.5"/><ellipse cx="46" cy="32" rx="8" ry="10" fill="#fbf3e3" stroke="#d9cbaa" stroke-width="1.5"/><path d="M6 38h52l-1 6H7z" fill="#c5b28f"/>'],
+'DAI-003':['#e66a8a','<path d="M16 24h32l-4 32H20z" fill="#ffffff" stroke="#d3dbe6" stroke-width="2" stroke-linejoin="round"/><rect x="14" y="16" width="36" height="9" rx="3" fill="#e9eef5" stroke="#d3dbe6" stroke-width="2"/><path d="M17.5 34h29l-1.2 10H18.7z" fill="#e66a8a"/><circle cx="32" cy="39" r="3" fill="#fff"/>'],
+'RIC-001':['#c9b98a','<path d="M18 12h28l5 44H13z" fill="#efe6cc" stroke="#cdbf98" stroke-width="2" stroke-linejoin="round"/><path d="M18 12h28" stroke="#cdbf98" stroke-width="4"/><rect x="21" y="26" width="22" height="18" rx="3" fill="#c0392b"/><text x="32" y="41" text-anchor="middle" font-size="15" font-weight="700" fill="#fff" font-family="sans-serif">米</text>'],
+'RIC-002':['#a08a6a','<path d="M20 8v48M26 8v48M32 8v48M38 8v48M44 8v48" stroke="#b49c78" stroke-width="4" stroke-linecap="round"/><rect x="15" y="27" width="34" height="10" rx="2" fill="#2f3d4a"/><path d="M15 32h34" stroke="#fff" stroke-width="1.5" opacity=".6"/>'],
+'SOU-001':['#2f6fb0','<rect x="8" y="16" width="48" height="32" rx="4" fill="#2f6fb0"/><path d="M8 26q6-6 12 0t12 0t12 0t12 0M8 36q6-6 12 0t12 0t12 0t12 0" stroke="#d3e5f7" stroke-width="2.2" fill="none" stroke-linecap="round"/>']
+};
+var CATPIC={'野菜':'VEG-001','果物':'FRU-001','加工品':'PRO-004','乳製品・卵':'DAI-001','米・麺':'RIC-001','土産・雑貨':'SOU-001'};
+function pic(p,size){
+  var d=PIC[p.code]||PIC[CATPIC[p.category]]||PIC['PRO-004'];
+  return '<span class="pic" style="--c:'+d[0]+';width:'+size+'px;height:'+size+'px"><svg viewBox="0 0 64 64" aria-hidden="true">'+d[1]+'</svg></span>';
+}
+
+/* ---------- status logic ---------- */
+function stat(p){
+  var d=daysUntil(p.expiry);
+  var st=p.stock<=0?'out':(p.stock<=p.reorder?'low':'ok');
+  var ex='none';
+  if(p.stock>0&&d!=null){ex=d<0?'expired':(d<=3?'urgent':(d<=7?'soon':'ok'));}
+  return {st:st,ex:ex,d:d};
+}
+function reason(p){
+  var s=stat(p);
+  if(s.ex==='expired')return {t:'賞味期限切れ',tone:'bad'};
+  if(s.st==='out')return {t:'欠品中',tone:'bad'};
+  if(s.ex==='urgent')return {t:'賞味期限 '+dayLabel(s.d),tone:'bad'};
+  if(s.st==='low')return {t:'発注点割れ（発注点 '+p.reorder+'）',tone:'warn'};
+  if(s.ex==='soon')return {t:'賞味期限 '+dayLabel(s.d),tone:'warn'};
+  return null;
+}
+function severity(p){
+  var s=stat(p);
+  if(s.ex==='expired')return 100;if(s.st==='out')return 90;if(s.ex==='urgent')return 80;if(s.st==='low')return 60;if(s.ex==='soon')return 40;return 0;
+}
+function isExp(p){var e=stat(p).ex;return e==='expired'||e==='urgent'||e==='soon';}
+function suggestQty(p){return Math.max(p.target-p.stock,1);}
+
+/* ---------- UI state ---------- */
+var view='dashboard';
+var moveDraft={pid:null,type:'in',qty:'',note:'',expiry:'',touched:false};
+var pf={q:'',flag:'all'};
+var hf={q:'',type:'all'};
+var suppress=false;
+var VIEWS={dashboard:vDashboard,products:vProducts,move:vMove,history:vHistory,order:vOrder,more:vMore,stocktake:vStocktake,settle:vSettle,notes:vNotes};
+function newDraft(d){return Object.assign({pid:null,type:'in',qty:'',note:'',expiry:'',touched:false},d||{});}
+
+function go(name,draft){
+  view=VIEWS[name]?name:'dashboard';
+  if(draft)moveDraft=newDraft(draft);
+  closeModal();
+  render();
+  try{window.scrollTo(0,0);}catch(e){}
+  try{if(location.hash!=='#'+view){suppress=true;location.hash=view;}}catch(e){}
+}
+function render(){
+  $('#view').innerHTML=VIEWS[view]();
+  renderNav();
+  if(view==='products')fillProducts();
+  if(view==='history')fillHistory();
+  var t=$('#today');if(t)t.textContent=new Date().toLocaleDateString('ja-JP',{year:'numeric',month:'numeric',day:'numeric',weekday:'short'});
+}
+function renderNav(){
+  var R=reminders(),low=R.todo.length+R.soon.length;
+  $('#tabs').innerHTML=TABS.map(function(t){
+    var ic='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[t[0]]+'</svg>';
+    var cur=t[0]===view||(t[0]==='more'&&MORE[view]);
+    return '<button data-act="go" data-v="'+t[0]+'"'+(cur?' aria-current="page"':'')+(t[2]?' class="'+t[2]+'-only"':'')+'>'+ic+'<span>'+t[1]+'</span>'+(t[0]==='order'&&low?'<span class="badge">'+low+'</span>':'')+'</button>';
+  }).join('');
+}
+function head(t,sub,act){return '<div class="pagehead"><div><h1>'+t+'</h1>'+(sub?'<p>'+sub+'</p>':'')+'</div>'+(act||'')+'</div>';}
+var toastTimer;
+var toastFn=null;
+function toast(msg,label,fn){var t=$('#toast');toastFn=fn||null;t.innerHTML='<span>'+esc(msg)+'</span>'+(fn?'<button class="tbtn" data-act="toastAction">'+esc(label)+'</button>':'');t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.hidden=true;toastFn=null;},fn?7000:2800);}
+function undoMove(mid,snap){
+  var p=getP(snap.pid);if(!p)return;
+  state.moves=state.moves.filter(function(m){return m.id!==mid;});
+  p.stock=snap.stock;p.expiry=snap.expiry;
+  if(snap.order)state.orders[p.id]=snap.order;
+  save();render();toast('元に戻しました');
+}
+var lastFocus=null;
+function openModal(html){
+  var m=$('#modal');if(m.hidden)lastFocus=document.activeElement;
+  m.innerHTML='<div class="box" role="dialog" aria-modal="true" tabindex="-1"><button class="x" data-act="closeModal" aria-label="閉じる">×</button>'+html+'</div>';
+  var box=$('.box',m),h=$('h2',m);if(h){h.id='mtitle';box.setAttribute('aria-labelledby','mtitle');}
+  m.hidden=false;document.body.classList.add('modal-open');
+  try{box.focus();}catch(e){}
+}
+function closeModal(){
+  var m=$('#modal');if(m.hidden)return;
+  m.hidden=true;m.innerHTML='';document.body.classList.remove('modal-open');
+  try{if(lastFocus&&lastFocus.focus&&document.contains(lastFocus))lastFocus.focus();}catch(e){}
+  lastFocus=null;
+}
+function copyText(text,label){
+  var ok=function(){toast((label||'テキスト')+'をコピーしました');};
+  var fail=function(){
+    openModal('<h2>'+esc(label||'コピー')+'</h2><p class="muted">自動コピーができませんでした。下の内容を選択してコピーしてください。</p><textarea id="cbox" class="cbox" readonly>'+esc(text)+'</textarea>');
+    var t=$('#cbox');if(t){t.focus();t.select();}
+  };
+  try{navigator.clipboard.writeText(text).then(ok,fail);}catch(e){fail();}
+}
+function searchBox(id,ph,val){
+  return '<div class="search"><input type="text" id="'+id+'" placeholder="'+ph+'" aria-label="検索" enterkeyhint="search" value="'+esc(val)+'">'+
+    '<button type="button" class="sbtn" data-act="search" aria-label="検索">'+
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button></div>';
+}
+function doSearch(){
+  var a=document.activeElement;
+  if(a&&a.blur)a.blur();
+  var t=$('#plist')||$('#hlist');
+  if(t){try{t.scrollIntoView({behavior:'smooth',block:'start'});}catch(e){}}
+}
+
+/* ---------- home ---------- */
+function greeting(){var h=new Date().getHours();return h<11?'おはようございます':(h<18?'こんにちは':'お疲れさまです');}
+function welcomeHtml(){
+  if(state.welcomed)return '';
+  return '<div class="welcome"><div class="row between" style="align-items:flex-start;flex-wrap:nowrap"><h2>このデモの見どころ</h2><button class="link" data-act="hideWelcome" style="flex:none">閉じる</button></div>'+
+    '<p>サンプルデータで動いています。自由に操作してください（「その他」から初期化できます）。</p>'+
+    '<div class="tour"><button class="btn sm" data-act="go" data-v="order">発注リマインダーを見る</button><button class="btn sm" data-act="quick" data-t="out">販売を記録してみる</button><button class="btn sm" data-act="go" data-v="settle">精算書を見る</button></div></div>';
+}
+function quickHtml(){
+  var q=function(act,extra,icon,label){return '<button class="qa" data-act="'+act+'" '+extra+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[icon]+'</svg><span>'+label+'</span></button>';};
+  return '<div class="quick">'+q('quick','data-t="out"','qout','販売')+q('quick','data-t="in"','qin','入荷')+q('quick','data-t="waste"','qwaste','廃棄')+q('go','data-v="stocktake"','stocktake','棚卸')+'</div>';
+}
+function vDashboard(){
+  var ps=state.products;
+  var value=ps.reduce(function(a,p){return a+p.cost*p.stock;},0);
+  var RR=reminders(),low=RR.todo.length+RR.soon.length;
+  var exp=ps.filter(isExp).length;
+  var attn=ps.filter(function(p){return severity(p)>0;}).sort(function(a,b){return severity(b)-severity(a);});
+  var today=new Date().toLocaleDateString('ja-JP',{month:'long',day:'numeric',weekday:'short'});
+  var list=attn.length?'<div class="card rows">'+attn.slice(0,6).map(function(p){
+    var r=reason(p),isDisp=stat(p).ex==='expired';
+    return '<div class="item"><span class="lead">'+pic(p,48)+'<span class="i-main"><span class="i-name">'+esc(p.name)+'</span><span class="i-sub '+r.tone+'">'+esc(r.t)+'</span><span class="i-sub">在庫 '+p.stock+esc(p.unit)+(state.orders[p.id]?'・発注済み（'+fmtDate(state.orders[p.id].eta)+'着予定）':'')+'</span></span></span>'+
+      '<button class="btn sm soft" data-act="'+(isDisp?'dispose':'restock')+'" data-id="'+p.id+'">'+(isDisp?'廃棄する':'入荷登録')+'</button></div>';
+  }).join('')+'</div>'+(attn.length>6?'<p class="muted" style="font-size:14px;margin:10px 4px 0">ほか '+(attn.length-6)+'件は「商品」で確認できます。</p>':''):'<div class="card empty">対応が必要な商品はありません。<br><span class="sub-note">今日も在庫は順調です。</span></div>';
+  return head(greeting(),today+'・'+(attn.length?'対応が必要な商品が '+attn.length+'件あります':'対応が必要な商品はありません'))+welcomeHtml()+bannerHtml()+quickHtml()+
+    '<div class="stats">'+
+    '<button class="stat" data-act="go" data-v="order"><div class="l">発注が必要</div><div class="v '+(low?'warn':'')+'">'+low+'<small>件</small></div></button>'+
+    '<button class="stat" data-act="tileExp"><div class="l">期限が近い・切れ</div><div class="v '+(exp?'bad':'')+'">'+exp+'<small>件</small></div></button>'+
+    '<div class="stat wide"><div class="l">在庫金額（原価）</div><div class="v">'+yen(value)+'</div></div></div>'+
+    '<h2 class="sec">要対応</h2>'+list;
+}
+function vMore(){
+  var row=function(v,t,sub){return '<button class="item" data-act="go" data-v="'+v+'"><span class="lead"><span class="pic" style="--c:#1d7a43;width:44px;height:44px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:55%;height:55%;color:var(--accent)" aria-hidden="true">'+ICON[v]+'</svg></span><span class="i-main"><span class="i-name">'+t+'</span><span class="i-sub">'+sub+'</span></span></span><span class="chev">›</span></button>';};
+  return head('その他','履歴・棚卸・精算など')+
+    '<div class="card rows">'+row('history','履歴','在庫の増減をすべて確認')+row('stocktake','棚卸','実数をまとめて入力し、差異を登録')+row('settle','生産者別の精算','月ごとの売上・手数料・支払額')+row('notes','設計メモ','このアプリの考え方・データの持ち方')+'</div>'+
+    '<h2 class="sec">データ</h2><div class="card pad"><p class="muted" style="margin:0 0 12px;font-size:14.5px">サンプルデータで動いています。入力した内容は、このブラウザの中だけに保存されます。</p><button class="btn" data-act="reset">デモデータを初期化</button></div>';
+}
+
+/* ---------- products ---------- */
+function vProducts(){
+  var ps=state.products;
+  var nLow=ps.filter(function(p){return stat(p).st!=='ok';}).length,nExp=ps.filter(isExp).length;
+  var chip=function(f,l,n){return '<button class="chip" data-act="pchip" data-f="'+f+'" aria-pressed="'+(pf.flag===f)+'">'+l+(n==null?'':'<small>'+n+'</small>')+'</button>';};
+  return head('商品',ps.length+'品目','<button class="btn primary" data-act="addProduct">＋ 追加</button>')+
+    searchBox('pq','商品名・生産者で検索',pf.q)+
+    '<div class="chips">'+chip('all','すべて',ps.length)+chip('low','発注が必要',nLow)+chip('exp','期限が近い',nExp)+'</div>'+
+    '<div class="card rows" id="plist"></div>';
+}
+function fillProducts(){
+  var q=pf.q.trim().toLowerCase();
+  var list=state.products.filter(function(p){
+    if(pf.flag==='low'&&stat(p).st==='ok')return false;
+    if(pf.flag==='exp'&&!isExp(p))return false;
+    if(q&&(p.name+p.code+p.producer+p.category).toLowerCase().indexOf(q)<0)return false;
+    return true;
+  }).sort(function(a,b){return severity(b)-severity(a)||a.code.localeCompare(b.code);});
+  $('#plist').innerHTML=list.length?list.map(function(p){
+    var r=reason(p);
+    return '<button class="item" data-act="detail" data-id="'+p.id+'"><span class="lead">'+pic(p,52)+'<span class="i-main"><span class="i-name">'+esc(p.name)+'</span><span class="i-sub '+(r?r.tone:'')+'">'+(r?esc(r.t):esc(p.producer)+'・'+esc(p.location))+'</span></span></span>'+
+      '<span class="qty '+(r?r.tone:'')+'">'+p.stock+'<small>'+esc(p.unit)+'</small></span></button>';
+  }).join(''):'<div class="empty">該当する商品がありません<br><span class="sub-note">キーワードやフィルターを変えてみてください</span></div>';
+}
+function recentHtml(p){
+  var ms=state.moves.filter(function(m){return m.pid===p.id;}).sort(function(a,b){return b.ts-a.ts;}).slice(0,4);
+  if(!ms.length)return '';
+  return '<h3 style="font-size:15px;margin:22px 0 2px">直近の動き</h3><div class="rows">'+ms.map(function(m){
+    return '<div class="item" style="padding:10px 0"><span class="i-sub"><b class="'+TYPE[m.type].cls+'">'+TYPE[m.type].label+'</b>・'+fmtTs(m.ts)+'</span><b class="num '+(m.delta>0?'ok':'bad')+'">'+(m.delta>0?'+':'')+m.delta+'</b></div>';
+  }).join('')+'</div>';
+}
+function openDetail(id){
+  var p=getP(id),r=reason(p);
+  openModal('<div class="lead" style="margin-bottom:16px">'+pic(p,76)+'<div style="min-width:0;padding-right:36px"><h2 style="margin:0">'+esc(p.name)+'</h2><div class="muted">'+esc(p.producer)+'</div></div></div>'+
+    '<div class="row" style="align-items:baseline;gap:8px"><span class="dbig">'+p.stock+'</span><span class="muted">'+esc(p.unit)+'（現在庫）</span></div>'+
+    (r?'<div class="'+r.tone+'" style="font-weight:700;margin:4px 0 0">'+esc(r.t)+'</div>':'<div class="ok" style="font-weight:700;margin:4px 0 0">在庫は適正です</div>')+
+    '<dl class="kv" style="margin-top:18px"><dt>賞味期限</dt><dd class="num">'+fmtDate(p.expiry)+'</dd><dt>発注点 / 目標在庫</dt><dd class="num">'+p.reorder+' / '+p.target+esc(p.unit)+'</dd><dt>陳列場所</dt><dd>'+esc(p.location)+'</dd><dt>カテゴリ</dt><dd>'+esc(p.category)+'</dd><dt>原価 / 売価</dt><dd class="num">'+yen(p.cost)+' / '+yen(p.price)+'</dd></dl>'+
+    recentHtml(p)+'<div class="row" style="margin-top:22px"><button class="btn primary" style="flex:1" data-act="restock" data-id="'+p.id+'">入出庫する</button><button class="btn" data-act="editProduct" data-id="'+p.id+'">編集</button></div>');
+}
+function openProduct(id){
+  var p=id?getP(id):null;
+  var v=p||{code:'NEW-'+pad(state.np),name:'',category:CATS[0],producer:'',unit:'個',cost:'',price:'',reorder:5,target:20,expiry:'',location:'',stock:0};
+  var f=function(label,html){return '<div class="field"><label class="f">'+label+'</label>'+html+'</div>';};
+  openModal('<h2>'+(p?'商品を編集':'商品を追加')+'</h2><form id="pform" novalidate data-id="'+(p?p.id:'')+'">'+
+    f('商品名','<input type="text" name="name" value="'+esc(v.name)+'" required>')+
+    '<div class="grid2">'+
+    f('生産者・仕入先','<input type="text" name="producer" value="'+esc(v.producer)+'">')+
+    f('カテゴリ','<select name="category">'+CATS.map(function(c){return '<option'+(v.category===c?' selected':'')+'>'+c+'</option>';}).join('')+'</select>')+
+    f('原価（円）','<input type="number" name="cost" min="0" step="1" inputmode="numeric" value="'+esc(v.cost)+'" required>')+
+    f('売価（円）','<input type="number" name="price" min="0" step="1" inputmode="numeric" value="'+esc(v.price)+'" required>')+
+    f('発注点','<input type="number" name="reorder" min="0" step="1" inputmode="numeric" value="'+esc(v.reorder)+'" required>')+
+    f('目標在庫','<input type="number" name="target" min="0" step="1" inputmode="numeric" value="'+esc(v.target)+'" required>')+
+    f('単位','<input type="text" name="unit" value="'+esc(v.unit)+'">')+
+    f('陳列場所','<input type="text" name="location" value="'+esc(v.location)+'">')+
+    f('賞味期限','<input type="date" name="expiry" value="'+esc(v.expiry)+'">')+
+    (p?'':f('初期在庫','<input type="number" name="stock" min="0" step="1" inputmode="numeric" value="0">'))+
+    f('商品コード','<input type="text" name="code" value="'+esc(v.code)+'" required>')+
+    '</div><div class="err" id="perr"></div>'+
+    '<div class="row between"><div>'+(p?'<button type="button" class="btn danger" data-act="delProduct" data-id="'+p.id+'">削除</button>':'')+'</div>'+
+    '<button type="submit" class="btn primary">保存</button></div></form>'+
+    (p?'<p class="muted" style="font-size:13.5px;margin:12px 0 0">在庫数は「入出庫」で変更します（履歴が残ります）。</p>':''));
+}
+function submitProduct(form){
+  var fd=new FormData(form),id=form.getAttribute('data-id');
+  var g=function(k){return String(fd.get(k)==null?'':fd.get(k)).trim();};
+  var ni=function(k){return Number(g(k));};
+  var err='';
+  var code=g('code'),name=g('name');
+  if(!name)err='商品名を入力してください';
+  else if(!code)err='商品コードを入力してください';
+  else if(state.products.some(function(p){return p.code===code&&p.id!==id;}))err='この商品コードはすでに使われています';
+  else if(['cost','price','reorder','target'].some(function(k){var n=ni(k);return g(k)===''||!isFinite(n)||n<0||Math.floor(n)!==n;}))err='金額・発注点・目標在庫は0以上の整数で入力してください';
+  else if(ni('target')<ni('reorder'))err='目標在庫は発注点以上にしてください';
+  if(err){$('#perr').textContent=err;return;}
+  var data={code:code,name:name,category:g('category'),producer:g('producer'),unit:g('unit')||'個',location:g('location'),cost:ni('cost'),price:ni('price'),reorder:ni('reorder'),target:ni('target'),expiry:g('expiry')};
+  if(id){var p=getP(id);Object.assign(p,data);if(p.stock<=0)p.expiry='';toast('商品を更新しました');}
+  else{
+    var st=Math.max(0,Math.floor(ni('stock'))||0);
+    var np=Object.assign({id:'p'+(state.np++),stock:st},data);
+    state.products.push(np);
+    if(st>0)state.moves.push({id:'m'+(state.nm++),ts:Date.now(),pid:np.id,type:'in',delta:st,after:st,note:'初期登録'});
+    toast('商品を追加しました');
+  }
+  save();closeModal();render();
+}
+
+/* ---------- move ---------- */
+function calcMove(){
+  var d=moveDraft,p=getP(d.pid);
+  var q=d.qty===''?NaN:Number(d.qty),delta=NaN,err='';
+  if(d.qty==='')err='数量を入力してください';
+  else if(!isFinite(q)||Math.floor(q)!==q||q<0)err='数量は整数で入力してください';
+  else if(d.type==='adjust'){delta=q-p.stock;if(delta===0)err='実数が現在庫と同じです（調整は不要です）';}
+  else if(q===0)err='1以上の数量を入力してください';
+  else if(d.type==='in')delta=q;
+  else{delta=-q;if(q>p.stock)err='在庫（'+p.stock+p.unit+'）を超える数量は処理できません';}
+  return {p:p,q:q,delta:delta,err:err,after:err?null:p.stock+delta,blank:d.qty===''};
+}
+function previewHtml(){
+  var c=calcMove(),p=c.p;
+  if(c.err){
+    var show=!c.blank||moveDraft.touched;
+    return show?'<div class="hint bad" style="font-weight:700">'+esc(c.err)+'</div>':'<div class="hint muted">数量を入れると、処理後の在庫が表示されます</div>';
+  }
+  var w=c.after<=0?'<div class="hint bad" style="font-weight:700">処理後は欠品になります</div>':(c.after<=p.reorder?'<div class="hint warn" style="font-weight:700">処理後は発注点以下になります</div>':'');
+  return '<div class="muted hint">処理後の在庫</div><div class="big">'+p.stock+' → '+c.after+'<small class="muted" style="font-size:15px;font-weight:400"> '+esc(p.unit)+'</small></div>'+w;
+}
+function vMove(){
+  var d=moveDraft,ps=state.products.slice().sort(function(a,b){return a.code.localeCompare(b.code);});
+  if(!d.pid||!getP(d.pid))d.pid=ps[0]&&ps[0].id;
+  if(!d.pid)return head('入出庫')+'<div class="card empty">商品が登録されていません。</div>';
+  var p=getP(d.pid);
+  var ph={in:'例：田中農園 朝納品',out:'例：店頭販売',waste:'例：期限切れ・傷み',adjust:'例：実地棚卸の差異'};
+  return head('入出庫')+'<form id="mform" class="form" novalidate>'+
+    '<div class="field"><label class="f" for="pid">商品</label><select id="pid">'+ps.map(function(x){return '<option value="'+x.id+'"'+(x.id===d.pid?' selected':'')+'>'+esc(x.name)+'</option>';}).join('')+'</select>'+
+    '<div class="lead" style="margin-top:10px">'+pic(p,52)+'<div class="muted" style="font-size:14px">現在庫 <b class="num" style="color:var(--fg)">'+p.stock+'</b> '+esc(p.unit)+'・'+esc(p.producer)+'</div></div></div>'+
+    '<div class="field"><label class="f">種類</label><div class="seg">'+['in','out','waste','adjust'].map(function(t){return '<button type="button" data-act="mtype" data-t="'+t+'" aria-pressed="'+(d.type===t)+'">'+TYPE[t].label+'</button>';}).join('')+'</div></div>'+
+    '<div class="field"><label class="f" for="qty">'+(d.type==='adjust'?'実数（棚で数えた数）':'数量')+'</label><div class="stepper"><button type="button" data-act="qminus" aria-label="1減らす">−</button><input type="number" id="qty" min="0" step="1" inputmode="numeric" placeholder="0" value="'+esc(d.qty)+'"><button type="button" data-act="qplus" aria-label="1増やす">＋</button></div></div>'+
+    '<div class="result" id="preview">'+previewHtml()+'</div>'+
+    (d.type==='in'?'<div class="field"><label class="f" for="exp">賞味期限（任意）</label><input type="date" id="exp" value="'+esc(d.expiry)+'"></div>':'')+
+    '<div class="field"><label class="f" for="note">メモ（任意）</label><input type="text" id="note" placeholder="'+ph[d.type]+'" value="'+esc(d.note)+'"></div>'+
+    '<button type="submit" class="btn primary wide" style="min-height:54px;font-size:17px">'+TYPE[d.type].label+'を登録する</button></form>';
+}
+function submitMove(){
+  var c=calcMove();
+  if(c.err){moveDraft.touched=true;$('#preview').innerHTML=previewHtml();return;}
+  var d=moveDraft,p=c.p,before=p.stock;
+  var snap={pid:p.id,stock:p.stock,expiry:p.expiry,order:state.orders[p.id]?JSON.parse(JSON.stringify(state.orders[p.id])):null};
+  p.stock+=c.delta;
+  if(d.type==='in'&&d.expiry&&(!p.expiry||d.expiry<p.expiry))p.expiry=d.expiry;
+  if(p.stock<=0)p.expiry='';
+  state.moves.push({id:'m'+(state.nm++),ts:Date.now(),pid:p.id,type:d.type,delta:c.delta,after:p.stock,note:d.note.trim(),price:d.type==='out'?p.price:undefined});
+  if(d.type==='in'&&state.orders[p.id])delete state.orders[p.id];
+  save();
+  var mid=state.moves[state.moves.length-1].id;
+  toast(p.name+'：'+before+' → '+p.stock+p.unit+'（'+TYPE[d.type].label+'）','元に戻す',function(){undoMove(mid,snap);});
+  moveDraft=newDraft({pid:p.id,type:d.type});
+  render();
+  try{window.scrollTo(0,0);}catch(e){}
+}
+function stepQty(dir){
+  var d=moveDraft,p=getP(d.pid);
+  var q=d.qty===''?(d.type==='adjust'?p.stock:0):Number(d.qty);
+  if(!isFinite(q))q=0;
+  q=Math.max(0,Math.floor(q)+dir);
+  d.qty=String(q);
+  var i=$('#qty');if(i)i.value=d.qty;
+  $('#preview').innerHTML=previewHtml();
+}
+
+/* ---------- history ---------- */
+function vHistory(){
+  var chip=function(t,l){return '<button class="chip" data-act="hchip" data-t="'+t+'" aria-pressed="'+(hf.type===t)+'">'+l+'</button>';};
+  return backLink()+head('履歴','在庫の増減（新しい順）','<button class="btn sm" data-act="copyCsv">CSVコピー</button>')+
+    searchBox('hq','商品名・メモで検索',hf.q)+
+    '<div class="chips">'+chip('all','すべて')+chip('in','入庫')+chip('out','出庫')+chip('waste','廃棄')+chip('adjust','棚卸')+'</div>'+
+    '<div class="card rows" id="hlist"></div>';
+}
+function histList(){
+  var q=hf.q.trim().toLowerCase();
+  return state.moves.slice().sort(function(a,b){return b.ts-a.ts;}).filter(function(m){
+    var p=getP(m.pid);if(!p)return false;
+    if(hf.type!=='all'&&m.type!==hf.type)return false;
+    if(q&&(p.name+p.code+(m.note||'')).toLowerCase().indexOf(q)<0)return false;
+    return true;
+  });
+}
+function fillHistory(){
+  var list=histList();
+  $('#hlist').innerHTML=list.length?list.slice(0,100).map(function(m){var p=getP(m.pid);
+    return '<div class="item"><span class="i-main"><span class="i-name">'+esc(p.name)+'</span><span class="i-sub"><b class="'+TYPE[m.type].cls+'">'+TYPE[m.type].label+'</b>・'+fmtTs(m.ts)+(m.note?'・'+esc(m.note):'')+'</span></span>'+
+      '<span class="i-side"><span class="qty '+(m.delta>0?'ok':'bad')+'">'+(m.delta>0?'+':'')+m.delta+'</span><span class="i-sub">在庫 '+m.after+esc(p.unit)+'</span></span></div>';
+  }).join(''):'<div class="empty">該当する履歴がありません<br><span class="sub-note">キーワードや種類を変えてみてください</span></div>';
+}
+function csvCell(s){s=String(s==null?'':s);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
+function buildCsv(){
+  var rows=[['日時','コード','商品名','種類','増減','処理後在庫','メモ']];
+  histList().forEach(function(m){var p=getP(m.pid);var d=new Date(m.ts);
+    rows.push([d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes()),p.code,p.name,TYPE[m.type].label,m.delta,m.after,m.note||'']);});
+  return rows.map(function(r){return r.map(csvCell).join(',');}).join('\n');
+}
+
+/* ---------- order & reminders ---------- */
+function leadDays(){return state.lead==null?5:state.lead;}
+function pace(p){
+  var from=Date.now()-7*DAY,q=0;
+  state.moves.forEach(function(m){if(m.pid===p.id&&m.type==='out'&&m.ts>=from)q+=-m.delta;});
+  return q/7;
+}
+function daysLeft(p){var r=pace(p);return r>0?p.stock/r:null;}
+function round1(n){return Math.round(n*10)/10;}
+function isSnoozed(p){var u=state.snooze[p.id];return !!u&&ymd(new Date())<u;}
+function reminders(){
+  var r={todo:[],soon:[],waiting:[],snoozed:[]};
+  state.products.forEach(function(p){
+    if(state.orders[p.id]){r.waiting.push(p);return;}
+    var low=stat(p).st!=='ok',dl=daysLeft(p);
+    var soon=!low&&p.stock>0&&dl!=null&&dl<=leadDays();
+    if(!low&&!soon)return;
+    if(isSnoozed(p)){r.snoozed.push(p);return;}
+    (low?r.todo:r.soon).push(p);
+  });
+  r.todo.sort(function(a,b){return (a.stock>0)-(b.stock>0)||(a.stock/(a.reorder||1))-(b.stock/(b.reorder||1));});
+  r.soon.sort(function(a,b){return daysLeft(a)-daysLeft(b);});
+  r.waiting.sort(function(a,b){return state.orders[a.id].eta<state.orders[b.id].eta?-1:1;});
+  return r;
+}
+function isLate(p){return state.orders[p.id].eta<ymd(new Date());}
+function bannerHtml(){
+  var R=reminders(),n=R.todo.length+R.soon.length,late=R.waiting.filter(isLate).length;
+  if(!n&&!late)return '';
+  var t=[];
+  if(n)t.push('今日発注する商品が <b>'+n+'件</b> あります'+(R.soon.length?'（うち売れ行きからの予測 '+R.soon.length+'件）':''));
+  if(late)t.push('納品予定日を過ぎた商品が <b>'+late+'件</b> あります');
+  return '<button class="banner" data-act="go" data-v="order"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span class="btxt"><b>発注リマインダー</b><br>'+t.join('<br>')+'</span><span class="chev">›</span></button>';
+}
+function orderRow(p,soon){
+  var q=suggestQty(p),sub;
+  if(soon)sub='<span class="tag-soon">予測</span><span class="i-sub warn" style="font-weight:700">このペースだと、あと約'+round1(daysLeft(p))+'日で在庫切れ</span><span class="i-sub">1日の販売 約'+round1(pace(p))+esc(p.unit)+'</span>';
+  else sub=p.stock<=0?'<span class="i-sub bad" style="font-weight:700">欠品中</span>':'<span class="i-sub warn" style="font-weight:700">発注点割れ（発注点 '+p.reorder+'）</span>';
+  return '<div class="item wrapx"><span class="lead">'+pic(p,48)+'<span class="i-main"><span class="i-name">'+esc(p.name)+'</span>'+sub+'<span class="i-sub">在庫 '+p.stock+' → 目標 '+p.target+esc(p.unit)+'</span></span></span>'+
+    '<span class="qty">'+q+'<small>'+esc(p.unit)+'</small></span>'+
+    '<div class="acts"><button class="btn sm soft" data-act="orderMark" data-id="'+p.id+'">発注済みにする</button><button class="btn sm" data-act="snooze" data-id="'+p.id+'">明日まで非表示</button></div></div>';
+}
+function waitRow(p){
+  var o=state.orders[p.id],late=isLate(p);
+  return '<div class="item wrapx"><span class="lead">'+pic(p,48)+'<span class="i-main"><span class="i-name">'+esc(p.name)+'</span><span class="i-sub '+(late?'bad':'')+'" style="'+(late?'font-weight:700':'')+'">'+(late?'納品遅れ・':'')+'納品予定 '+fmtDate(o.eta)+'</span><span class="i-sub">発注 '+o.qty+esc(p.unit)+'・現在庫 '+p.stock+'</span></span></span>'+
+    '<div class="acts"><button class="btn sm soft" data-act="receive" data-id="'+p.id+'">入荷登録</button><button class="btn sm" data-act="cancelOrder" data-id="'+p.id+'">発注を取り消す</button></div></div>';
+}
+function groupItems(k){var R=reminders();return R.todo.concat(R.soon).filter(function(p){return (p.producer||'（未設定）')===k;});}
+function vOrder(){
+  var R=reminders(),list=R.todo.concat(R.soon),g={},all=0;
+  list.forEach(function(p){var k=p.producer||'（未設定）';(g[k]=g[k]||[]).push(p);all+=p.cost*suggestQty(p);});
+  var html=head('発注','リマインダーと、納品待ちの管理');
+  if(list.length){
+    html+='<div class="card pad sum"><span>今日発注する商品 <b>'+list.length+'</b> 品目'+(R.soon.length?'<span class="muted" style="font-size:13.5px">（予測 '+R.soon.length+'）</span>':'')+'</span><span>見込原価 <b>'+yen(all)+'</b></span></div><div class="sug">'+
+    Object.keys(g).sort().map(function(k){
+      return '<div class="head"><h2>'+esc(k)+'</h2><div class="row" style="gap:8px"><button class="btn sm" data-act="copyOrder" data-k="'+esc(k)+'">依頼文をコピー</button><button class="btn sm primary" data-act="orderMarkGroup" data-k="'+esc(k)+'">まとめて発注済み</button></div></div>'+
+        '<div class="card rows">'+g[k].map(function(p){return orderRow(p,R.soon.indexOf(p)>=0);}).join('')+'</div>';
+    }).join('')+'</div>';
+  }else html+='<div class="card empty">今日発注する商品はありません。</div>';
+  if(R.waiting.length)html+='<h2 class="sec">納品待ち <small>'+R.waiting.length+'件</small></h2><div class="card rows">'+R.waiting.map(waitRow).join('')+'</div>';
+  if(R.snoozed.length)html+='<div class="card pad sum" style="margin-top:20px"><span>非表示中 <b>'+R.snoozed.length+'</b> 件（明日また表示されます）</span><button class="btn sm" data-act="unsnooze">すべて表示に戻す</button></div>';
+  html+='<div class="card pad" style="margin-top:20px"><label class="row between" for="lead" style="gap:12px"><span><b>予測リマインダーの目安</b></span><span class="row" style="gap:8px"><input type="number" id="lead" min="0" max="30" step="1" inputmode="numeric" value="'+leadDays()+'" style="width:84px;text-align:center"><span>日以内</span></span></label>'+
+    '<p class="muted" style="font-size:13.5px;margin:10px 0 0">直近7日の販売ペースから、この日数以内に在庫が切れそうな商品も知らせます（納品までの日数＋余裕を目安に設定）。</p></div>';
+  return html;
+}
+function orderText(k){
+  var items=groupItems(k);
+  return '【発注依頼】'+k+' 御中\n道の駅あがつま\n\n'+items.map(function(p){return '・'+p.name+'　'+suggestQty(p)+p.unit;}).join('\n')+'\n\nお手数ですが、納品可能な日時をご連絡ください。';
+}
+function openOrderMark(ids){
+  var ps=ids.map(getP).filter(Boolean);if(!ps.length)return;
+  openModal('<h2>発注済みにする</h2><p class="muted" style="margin:-8px 0 14px">'+ps.length+'品目を発注済みとして記録します。納品されるまで、リマインダーには出ません。</p>'+
+    '<div class="field"><label class="f" for="eta">納品予定日</label><input type="date" id="eta" value="'+addDays(2)+'"></div>'+
+    '<label class="f">発注数量</label><div class="card rows" style="margin-bottom:12px">'+ps.map(function(p){return '<div class="item" style="padding:10px 14px"><span class="i-name" style="font-size:16px">'+esc(p.name)+'</span><span class="row" style="gap:6px;flex-wrap:nowrap"><input class="stkin" type="number" min="1" step="1" inputmode="numeric" data-oq="'+p.id+'" value="'+suggestQty(p)+'" aria-label="'+esc(p.name)+'の発注数量"><span class="muted">'+esc(p.unit)+'</span></span></div>';}).join('')+'</div>'+
+    '<div class="err" id="oerr"></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="closeModal">戻る</button><button class="btn primary" data-act="orderConfirm" data-ids="'+ps.map(function(p){return p.id;}).join(',')+'">発注済みにする</button></div>');
+}
+function orderConfirm(ids){
+  ids=(ids||[]).filter(function(id){return id&&getP(id);});
+  if(!ids.length){closeModal();toast('発注する商品がありません');return;}
+  var etaEl=$('#eta');
+  if(!etaEl){closeModal();return;}
+  var eta=etaEl.value,err='';
+  if(!eta)err='納品予定日を入力してください';
+  else if(eta<ymd(new Date()))err='納品予定日は今日以降にしてください';
+  var qs={};
+  ids.forEach(function(id){var i=$('[data-oq="'+id+'"]'),n=Number(i&&i.value);if(!isFinite(n)||n<1||Math.floor(n)!==n)err=err||'発注数量は1以上の整数で入力してください';qs[id]=n;});
+  if(err){$('#oerr').textContent=err;return;}
+  ids.forEach(function(id){state.orders[id]={ts:Date.now(),qty:qs[id],eta:eta};delete state.snooze[id];});
+  save();closeModal();render();toast(ids.length+'品目を発注済みにしました（納品予定 '+fmtDate(eta)+'）');
+}
+
+/* ---------- stocktake (棚卸モード) ---------- */
+var stk={};
+function backLink(){return '<button class="back" data-act="go" data-v="more">‹ その他</button>';}
+function stkDiff(p){var v=stk[p.id];if(v==null||v==='')return null;var n=Number(v);if(!isFinite(n)||n<0||Math.floor(n)!==n)return NaN;return n-p.stock;}
+function stkDiffHtml(p){var d=stkDiff(p);if(d===null)return '';if(isNaN(d))return '<b class="bad">整数で</b>';if(d===0)return '<b class="ok">一致</b>';return '<b class="'+(d>0?'ok':'bad')+'">'+(d>0?'+':'')+d+'</b>';}
+function stkCounts(){var n=0,diff=0;state.products.forEach(function(p){var d=stkDiff(p);if(d!==null&&!isNaN(d)){n++;if(d!==0)diff++;}});return {n:n,diff:diff};}
+function stkSumHtml(){var c=stkCounts();return '入力 <b>'+c.n+'</b> / '+state.products.length+' 件・差異 <b class="'+(c.diff?'warn':'')+'">'+c.diff+'</b> 件';}
+function stkRows(){
+  var ps=state.products.slice().sort(function(a,b){return (a.location||'').localeCompare(b.location||'','ja')||a.code.localeCompare(b.code);});
+  var out='',last=null;
+  ps.forEach(function(p){
+    if(p.location!==last){out+='<div class="grp">'+esc(p.location||'場所未設定')+'</div>';last=p.location;}
+    var v=stk[p.id]==null?'':stk[p.id];
+    out+='<div class="item"><span class="lead">'+pic(p,44)+'<span class="i-main"><span class="i-name">'+esc(p.name)+'</span><span class="i-sub">帳簿 '+p.stock+esc(p.unit)+'</span></span></span>'+
+      '<span class="i-side"><input class="stkin" type="number" min="0" step="1" inputmode="numeric" placeholder="実数" data-stk="'+p.id+'" value="'+esc(v)+'" aria-label="'+esc(p.name)+'の実数"><span class="i-sub" id="d_'+p.id+'">'+stkDiffHtml(p)+'</span></span></div>';
+  });
+  return out;
+}
+function vStocktake(){
+  return backLink()+head('棚卸','陳列場所の順に、数えた実数を入力します')+
+    '<div class="card pad sum" style="margin-bottom:16px"><span id="stkSum">'+stkSumHtml()+'</span><button class="btn primary sm" data-act="stkSubmit">差異を確認して登録</button></div>'+
+    '<div class="card rows">'+stkRows()+'</div>';
+}
+function stkSubmit(){
+  var bad=state.products.some(function(p){var d=stkDiff(p);return d!==null&&isNaN(d);});
+  if(bad){toast('実数は0以上の整数で入力してください');return;}
+  var diffs=state.products.map(function(p){return {p:p,d:stkDiff(p)};}).filter(function(x){return x.d!==null&&x.d!==0;});
+  if(!diffs.length){toast(stkCounts().n?'差異はありませんでした（調整は不要です）':'実数が入力されていません');return;}
+  openModal('<h2>差異を登録しますか？</h2><p class="muted" style="margin:-8px 0 12px">下の '+diffs.length+'件を「棚卸調整」として履歴に残します。</p><div class="card rows" style="margin-bottom:18px">'+
+    diffs.map(function(x){return '<div class="item"><span class="i-name" style="font-size:16px">'+esc(x.p.name)+'</span><span class="num" style="white-space:nowrap">'+x.p.stock+' → <b>'+(x.p.stock+x.d)+'</b> <b class="'+(x.d>0?'ok':'bad')+'">('+(x.d>0?'+':'')+x.d+')</b></span></div>';}).join('')+
+    '</div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="closeModal">戻る</button><button class="btn primary" data-act="stkConfirm">登録する</button></div>');
+}
+function stkConfirm(){
+  var n=0;
+  state.products.forEach(function(p){
+    var d=stkDiff(p);if(d===null||isNaN(d)||d===0)return;
+    p.stock+=d;if(p.stock<=0)p.expiry='';
+    state.moves.push({id:'m'+(state.nm++),ts:Date.now(),pid:p.id,type:'adjust',delta:d,after:p.stock,note:'棚卸'});n++;
+  });
+  stk={};save();closeModal();render();toast('棚卸の差異 '+n+'件を登録しました');
+}
+
+/* ---------- settlement (生産者別の精算) ---------- */
+var sm=(function(){var d=new Date();return {y:d.getFullYear(),m:d.getMonth()};})();
+function feeRate(){return state.feeRate==null?15:state.feeRate;}
+function settleData(){
+  var from=new Date(sm.y,sm.m,1).getTime(),to=new Date(sm.y,sm.m+1,1).getTime(),rate=feeRate()/100,by={},waste={cost:0,n:0};
+  state.moves.forEach(function(mv){
+    if(mv.ts<from||mv.ts>=to)return;
+    if(mv.type==='waste'){var wp=getP(mv.pid);if(wp){waste.cost+=-mv.delta*wp.cost;waste.n++;}return;}
+    if(mv.type!=='out')return;
+    var p=getP(mv.pid);if(!p)return;
+    var k=p.producer||'（未設定）',g=by[k]=by[k]||{k:k,items:{},qty:0,sales:0},q=-mv.delta;
+    var it=g.items[p.id]=g.items[p.id]||{p:p,qty:0,sales:0},pr=mv.price!=null?mv.price:p.price;
+    it.qty+=q;it.sales+=q*pr;g.qty+=q;g.sales+=q*pr;
+  });
+  var list=Object.keys(by).map(function(k){var g=by[k];g.fee=Math.round(g.sales*rate);g.pay=g.sales-g.fee;return g;}).sort(function(a,b){return b.sales-a.sales;});
+  var tot={sales:0,fee:0,pay:0};list.forEach(function(g){tot.sales+=g.sales;tot.fee+=g.fee;tot.pay+=g.pay;});
+  return {list:list,tot:tot,waste:waste};
+}
+function settleBodyHtml(){
+  var r=settleData();
+  var stats='<div class="stats" style="margin-bottom:8px"><div class="stat"><div class="l">売上合計</div><div class="v" style="font-size:26px">'+yen(r.tot.sales)+'</div></div><div class="stat"><div class="l">手数料</div><div class="v" style="font-size:26px">'+yen(r.tot.fee)+'</div></div><div class="stat wide"><div class="l">生産者への支払額</div><div class="v ok">'+yen(r.tot.pay)+'</div></div></div>';
+  var list=r.list.length?'<h2 class="sec">生産者別 <small>タップで内訳</small></h2><div class="card rows">'+r.list.map(function(g){
+    return '<button class="item" data-act="settleDetail" data-k="'+esc(g.k)+'"><span class="i-main"><span class="i-name">'+esc(g.k)+'</span><span class="i-sub">販売 '+g.qty+'点・売上 '+yen(g.sales)+'</span></span><span class="i-side"><span class="qty" style="font-size:22px">'+yen(g.pay)+'</span><span class="i-sub">支払額</span></span></button>';
+  }).join('')+'</div><div class="row" style="margin-top:12px"><button class="btn sm" data-act="copySettleCsv">一覧をCSVコピー</button></div>':'<div class="card empty" style="margin-top:16px">この月の販売記録はありません</div>';
+  var wasteHtml='<div class="card pad sum" style="margin-top:12px"><span>この月の廃棄損（原価）'+(r.waste.n?'<span class="muted" style="font-size:13.5px">・'+r.waste.n+'件</span>':'')+'</span><b class="'+(r.waste.cost?'bad':'')+'">'+yen(r.waste.cost)+'</b></div>';
+  return stats+wasteHtml+list+'<p class="muted" style="font-size:13.5px;margin-top:16px">売上は「出庫（販売）」の数量 × 販売時の売価で計算します。手数料率は例です。実際の率に変更できます。</p>';
+}
+function vSettle(){
+  return backLink()+head('生産者別の精算','委託販売の売上から手数料を引いた支払額')+
+    '<div class="card pad" style="margin-bottom:16px"><div class="row between"><div class="row" style="gap:6px"><button class="btn sm" data-act="settleMonth" data-d="-1" aria-label="前の月">‹</button><b style="min-width:7.5em;text-align:center;font-family:var(--font-d);font-size:19px">'+sm.y+'年'+(sm.m+1)+'月</b><button class="btn sm" data-act="settleMonth" data-d="1" aria-label="次の月">›</button></div>'+
+    '<label class="row" style="gap:8px;font-size:14px">手数料率<input type="number" id="feeRate" min="0" max="100" step="1" inputmode="numeric" value="'+feeRate()+'" style="width:84px;text-align:center">%</label></div></div>'+
+    '<div id="settleBody">'+settleBodyHtml()+'</div>';
+}
+function settleText(k){
+  var g=settleData().list.filter(function(x){return x.k===k;})[0];if(!g)return '';
+  var lines=Object.keys(g.items).map(function(id){var it=g.items[id];return '・'+it.p.name+'　'+it.qty+it.p.unit+'　'+yen(it.sales);});
+  return '【精算書】'+k+' 御中\n道の駅あがつま　'+sm.y+'年'+(sm.m+1)+'月分\n\n'+lines.join('\n')+'\n\n売上合計　'+yen(g.sales)+'\n販売手数料（'+feeRate()+'%）　−'+yen(g.fee)+'\nお支払額　'+yen(g.pay);
+}
+function settleCsv(){
+  var rows=[['生産者','販売数量','売上','手数料','支払額']];
+  settleData().list.forEach(function(g){rows.push([g.k,g.qty,g.sales,g.fee,g.pay]);});
+  return rows.map(function(r){return r.map(csvCell).join(',');}).join('\n');
+}
+function openSettle(k){
+  var g=settleData().list.filter(function(x){return x.k===k;})[0];if(!g)return;
+  openModal('<h2>'+esc(k)+'</h2><div class="muted" style="margin:-10px 0 14px">'+sm.y+'年'+(sm.m+1)+'月分</div><div class="card rows" style="margin-bottom:16px">'+
+    Object.keys(g.items).map(function(id){var it=g.items[id];return '<div class="item"><span class="lead">'+pic(it.p,40)+'<span class="i-main"><span class="i-name" style="font-size:16px">'+esc(it.p.name)+'</span><span class="i-sub num">販売 '+it.qty+esc(it.p.unit)+'</span></span></span><b class="num">'+yen(it.sales)+'</b></div>';}).join('')+'</div>'+
+    '<dl class="kv"><dt>売上合計</dt><dd class="num">'+yen(g.sales)+'</dd><dt>販売手数料（'+feeRate()+'%）</dt><dd class="num">−'+yen(g.fee)+'</dd><dt><b style="color:var(--fg)">お支払額</b></dt><dd class="num"><b style="font-size:20px">'+yen(g.pay)+'</b></dd></dl>'+
+    '<button class="btn primary wide" style="margin-top:20px" data-act="copySettle" data-k="'+esc(k)+'">精算書をコピー</button>');
+}
+
+/* ---------- notes ---------- */
+function vNotes(){
+  return backLink()+head('設計メモ','このアプリの考え方とデータの持ち方')+'<section class="card pad notes">'+
+  '<h2>このアプリについて</h2><p>道の駅の店舗在庫を、生産者別・賞味期限つきで管理し、欠品と廃棄ロスを減らすためのデモです。画面の操作はすべて実際に動き、データはこのブラウザ内に保存されます（サンプルの商品・生産者は架空です）。</p>'+
+  '<h2>主な機能</h2><ul><li>ホーム：発注が必要な商品、期限が近い商品、在庫金額を確認</li><li>商品：検索・絞り込み、詳細表示、追加・編集・削除</li><li>入出庫：入庫／出庫（販売）／廃棄／棚卸調整を記録。処理後の在庫を事前に表示</li><li>履歴：すべての増減を時系列で確認し、CSVとしてコピー</li><li>発注リマインダー：発注点割れに加え、販売ペースから「もうすぐ切れる」商品も知らせる。発注済み（納品予定日つき）・明日まで非表示を管理し、入荷登録で自動的に納品待ちを解除。生産者別の発注依頼文も作成</li><li>棚卸：陳列場所の順に実数をまとめて入力し、差異を一括で「棚卸調整」として登録</li><li>精算：委託販売の売上を生産者別に集計し、手数料を引いた支払額と精算書を作成</li></ul>'+
+  '<h2>業務ルール</h2><ul><li>発注点：在庫がこの数以下になったら発注対象。0なら欠品</li><li>提案数量：目標在庫 − 現在庫</li><li>売れ行き予測：直近7日の販売数 ÷ 7 = 1日の販売ペース。在庫 ÷ ペース が目安日数（初期値5日）以内なら、発注点の手前でもリマインダーに表示</li><li>リマインダーの対象外：発注済み（納品待ち）の商品。納品予定日を過ぎると「納品遅れ」として警告</li><li>在庫数は直接書き換えず、必ず入出庫の履歴を通して変更（原因を後から追える）</li><li>賞味期限：同じ商品の複数ロットのうち、最も早い日付を管理（先入先出しの簡易版）</li><li>棚卸：実数を入力すると差異を自動計算し、「棚卸調整」として履歴に残す</li><li>精算：月ごとの「出庫（販売）」数量 × 販売時の売価 = 売上（あとで売価を変えても過去の売上は変わらない）。売上 − 手数料（率は変更可）= 支払額</li></ul>'+
+  '<h2>データモデル</h2><div class="tscroll"><table><thead><tr><th>テーブル</th><th>主な項目</th></tr></thead><tbody>'+
+  '<tr><td><code>products</code>（商品）</td><td>id, code, name, category, producer, unit, cost, price, stock, reorder, target, expiry, location</td></tr>'+
+  '<tr><td><code>movements</code>（入出庫履歴）</td><td>id, ts, product_id, type（in / out / waste / adjust）, delta, after, note</td></tr></tbody></table></div>'+
+  '<p class="muted" style="font-size:14px">1商品に対して履歴が複数（1対多）。現在庫は履歴の合計と一致します。</p>'+
+  '<h2>本番で使うなら</h2><ul><li>データベース（PostgreSQLなど）とAPIに移行し、複数端末・複数スタッフで共有</li><li>ログインと権限（店長・スタッフ・生産者）</li><li>レジ（POS）やバーコードと連携し、販売時に自動で出庫</li><li>生産者向けに、納品登録と売上・在庫の確認画面を提供</li><li>期限・発注点アラートのメール／LINE通知、月次の廃棄ロスレポート</li></ul>'+
+  '<h2>技術</h2><p>HTML / CSS / JavaScript のみ（外部ライブラリなし）。データは <code>localStorage</code> に保存。画面は状態から再描画する単純な構成で、在庫計算・状態判定・発注提案は関数に分けています。</p>'+
+  '<h2>開発の背景</h2><div class="say">現場で働いていて、期限切れによる廃棄と欠品が起きやすいと感じていました。そこで、発注点と賞味期限をすぐ確認できる在庫管理のデモを作りました。</div><div class="say">在庫の数字は直接編集せず、入出庫の履歴からしか変えられない設計にしています。棚卸の差異も履歴に残るので、原因を追いやすくなります。</div><div class="say">発注点を下回ってから気づくと遅いので、直近の売れ行きから「あと何日で切れるか」も計算して、早めに知らせるようにしました。</div><div class="say">生産者への支払いは月末に手作業で集計すると手間がかかるので、販売履歴から精算書まで自動で作れるようにしました。</div><div class="say">次の段階では、データベース化とレジ連携で、販売と同時に在庫が減る形にしたいです。</div>'+
+  '</section>';
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click',function(e){
+  if(e.target.id==='modal'){closeModal();return;}
+  var el=e.target.closest('[data-act]');if(!el)return;
+  var act=el.getAttribute('data-act'),id=el.getAttribute('data-id');
+  if(act==='go'){e.preventDefault();go(el.getAttribute('data-v'));}
+  else if(act==='restock'){var p=getP(id);go('move',{pid:id,type:'in',qty:state.orders[id]?String(state.orders[id].qty):(stat(p).st!=='ok'?String(suggestQty(p)):'')});}
+  else if(act==='quick')go('move',{type:el.getAttribute('data-t')});
+  else if(act==='hideWelcome'){state.welcomed=true;save();render();}
+  else if(act==='toastAction'){var f=toastFn;toastFn=null;$('#toast').hidden=true;if(f)f();}
+  else if(act==='dispose'){var q=getP(id);go('move',{pid:id,type:'waste',qty:String(q.stock),note:'期限切れ'});}
+  else if(act==='tileExp'){pf.flag='exp';pf.q='';go('products');}
+  else if(act==='detail')openDetail(id);
+  else if(act==='pchip'){pf.flag=el.getAttribute('data-f');render();}
+  else if(act==='hchip'){hf.type=el.getAttribute('data-t');render();}
+  else if(act==='mtype'){moveDraft.type=el.getAttribute('data-t');render();}
+  else if(act==='qplus')stepQty(1);
+  else if(act==='qminus')stepQty(-1);
+  else if(act==='addProduct')openProduct(null);
+  else if(act==='editProduct')openProduct(id);
+  else if(act==='closeModal')closeModal();
+  else if(act==='delProduct'){
+    if(el.getAttribute('data-sure')!=='1'){el.setAttribute('data-sure','1');el.textContent='本当に削除する';return;}
+    state.products=state.products.filter(function(x){return x.id!==id;});
+    state.moves=state.moves.filter(function(m){return m.pid!==id;});delete state.orders[id];delete state.snooze[id];
+    save();closeModal();render();toast('商品を削除しました');
+  }
+  else if(act==='orderMark')openOrderMark([id]);
+  else if(act==='orderMarkGroup')openOrderMark(groupItems(el.getAttribute('data-k')).map(function(x){return x.id;}));
+  else if(act==='orderConfirm')orderConfirm((el.getAttribute('data-ids')||'').split(',').filter(Boolean));
+  else if(act==='snooze'){state.snooze[id]=addDays(1);save();render();toast('明日まで非表示にしました');}
+  else if(act==='unsnooze'){state.snooze={};save();render();}
+  else if(act==='cancelOrder'){delete state.orders[id];save();render();toast('発注済みを取り消しました');}
+  else if(act==='receive'){go('move',{pid:id,type:'in',qty:String(state.orders[id].qty)});}
+  else if(act==='stkSubmit')stkSubmit();
+  else if(act==='stkConfirm')stkConfirm();
+  else if(act==='settleMonth'){sm.m+=Number(el.getAttribute('data-d'));if(sm.m<0){sm.m=11;sm.y--;}if(sm.m>11){sm.m=0;sm.y++;}render();}
+  else if(act==='settleDetail')openSettle(el.getAttribute('data-k'));
+  else if(act==='copySettle')copyText(settleText(el.getAttribute('data-k')),'精算書');
+  else if(act==='copySettleCsv')copyText(settleCsv(),'精算一覧CSV');
+  else if(act==='search')doSearch();
+  else if(act==='copyCsv')copyText(buildCsv(),'履歴CSV');
+  else if(act==='copyOrder')copyText(orderText(el.getAttribute('data-k')),'発注依頼文');
+  else if(act==='reset'){
+    var label=el.textContent;
+    if(el.getAttribute('data-sure')!=='1'){el.setAttribute('data-sure','1');el.textContent='もう一度押すと初期化';setTimeout(function(){el.removeAttribute('data-sure');el.textContent=label;},3000);return;}
+    state=seed();save();moveDraft=newDraft();stk={};pf={q:'',flag:'all'};hf={q:'',type:'all'};el.removeAttribute('data-sure');render();toast('デモデータを初期化しました');
+  }
+});
+document.addEventListener('input',function(e){
+  var t=e.target.id;
+  if(t==='qty'){moveDraft.qty=e.target.value;$('#preview').innerHTML=previewHtml();}
+  else if(t==='note')moveDraft.note=e.target.value;
+  else if(t==='exp')moveDraft.expiry=e.target.value;
+  else if(t==='pq'){pf.q=e.target.value;fillProducts();}
+  else if(e.target.getAttribute&&e.target.getAttribute('data-stk')){
+    var pid=e.target.getAttribute('data-stk');stk[pid]=e.target.value;
+    var dd=$('#d_'+pid);if(dd)dd.innerHTML=stkDiffHtml(getP(pid));
+    var sx=$('#stkSum');if(sx)sx.innerHTML=stkSumHtml();
+  }
+  else if(t==='feeRate'){var n=Number(e.target.value);if(!isFinite(n))n=0;state.feeRate=Math.min(100,Math.max(0,n));save();$('#settleBody').innerHTML=settleBodyHtml();}
+  else if(t==='hq'){hf.q=e.target.value;fillHistory();}
+});
+document.addEventListener('change',function(e){
+  if(e.target.id==='pid'){moveDraft.pid=e.target.value;render();}
+  else if(e.target.id==='lead'){var n=Number(e.target.value);if(isFinite(n)&&n>=0&&n<=30){state.lead=Math.floor(n);save();}render();}
+});
+document.addEventListener('submit',function(e){
+  e.preventDefault();
+  if(e.target.id==='mform')submitMove();
+  else if(e.target.id==='pform')submitProduct(e.target);
+});
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'&&!$('#modal').hidden)closeModal();
+  if(e.key==='Tab'&&!$('#modal').hidden){
+    var fs=Array.prototype.slice.call(document.querySelectorAll('#modal button,#modal input,#modal select,#modal textarea')).filter(function(x){return !x.disabled&&x.offsetParent!==null;});
+    if(fs.length){var ix=fs.indexOf(document.activeElement);
+      if(e.shiftKey&&ix<=0){e.preventDefault();fs[fs.length-1].focus();}
+      else if(!e.shiftKey&&ix===fs.length-1){e.preventDefault();fs[0].focus();}}
+  }
+  if(e.key==='Enter'&&e.target.matches&&e.target.matches('#pq,#hq')){e.preventDefault();doSearch();}
+});
+document.addEventListener('focusin',function(e){if(e.target.matches&&e.target.matches('input,select,textarea'))document.body.classList.add('kb');});
+document.addEventListener('focusout',function(){setTimeout(function(){var a=document.activeElement;if(!(a&&a.matches&&a.matches('input,select,textarea')))document.body.classList.remove('kb');},60);});
+window.addEventListener('hashchange',function(){
+  if(suppress){suppress=false;return;}
+  var h=location.hash.slice(1);
+  if(VIEWS[h]&&h!==view){view=h;render();}
+});
+
+var h0='';try{h0=location.hash.slice(1);}catch(e){}
+if(VIEWS[h0])view=h0;
+render();
+})();
+</script>
+
+</body>
+</html>
