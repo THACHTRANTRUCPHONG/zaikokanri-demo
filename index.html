@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>body{margin:0}img{max-width:100%}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}</style>
 <title>あがつま在庫管理</title>
-<meta name="claude:search" content="道の駅の店舗向け在庫管理デモ。商品ごとの在庫数、発注点、賞味期限を確認し、入庫・出庫・廃棄・棚卸を記録して、欠品や期限切れの警告と発注提案を出す業務アプリ。日本語UI、スマホ対応。zaiko kanri, inventory management, roadside station.">
-<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
 <style>
 /* Layout: one column of simple lists. Phone: bottom tab bar. Desktop: left menu + 760px column. One accent (green); red/amber only for things that need action. */
@@ -874,7 +872,7 @@ function vNotes(){
   '<p class="muted" style="font-size:14px">1商品に対して履歴が複数（1対多）。現在庫は履歴の合計と一致します。</p>'+
   '<h2>本番で使うなら</h2><ul><li>データベース（PostgreSQLなど）とAPIに移行し、複数端末・複数スタッフで共有</li><li>ログインと権限（店長・スタッフ・生産者）</li><li>レジ（POS）やバーコードと連携し、販売時に自動で出庫</li><li>生産者向けに、納品登録と売上・在庫の確認画面を提供</li><li>期限・発注点アラートのメール／LINE通知、月次の廃棄ロスレポート</li></ul>'+
   '<h2>技術</h2><p>HTML / CSS / JavaScript のみ（外部ライブラリなし）。データは <code>localStorage</code> に保存。画面は状態から再描画する単純な構成で、在庫計算・状態判定・発注提案は関数に分けています。</p>'+
-  '<h2>開発の背景</h2><div class="say">現場で働いていて、期限切れによる廃棄と欠品が起きやすいと感じていました。そこで、発注点と賞味期限をすぐ確認できる在庫管理のデモを作りました。</div><div class="say">在庫の数字は直接編集せず、入出庫の履歴からしか変えられない設計にしています。棚卸の差異も履歴に残るので、原因を追いやすくなります。</div><div class="say">発注点を下回ってから気づくと遅いので、直近の売れ行きから「あと何日で切れるか」も計算して、早めに知らせるようにしました。</div><div class="say">生産者への支払いは月末に手作業で集計すると手間がかかるので、販売履歴から精算書まで自動で作れるようにしました。</div><div class="say">次の段階では、データベース化とレジ連携で、販売と同時に在庫が減る形にしたいです。</div>'+
+  '<h2>設計の考え方</h2><ul><li>期限切れによる廃棄と欠品を減らすため、発注点と賞味期限をホームで一目で確認できるようにしました。</li><li>在庫の数字は直接編集せず、入出庫の履歴からだけ変更できます。棚卸の差異も履歴に残るので、原因を追いやすくなります。</li><li>発注点を下回ってから気づくと遅いため、直近の販売ペースから「あと何日で切れるか」も計算して知らせます。</li><li>生産者への支払いは、販売履歴から月ごとの精算書まで自動で作れるようにしました。</li><li>次の段階は、データベース化とレジ連携で、販売と同時に在庫が減る形にすることです。</li></ul>'+
   '</section>';
 }
 
